@@ -1,0 +1,231 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{cite}
+\usepackage[hidelinks]{hyperref}
+
+\begin{document}
+
+\title{Can RL Improve Behaviour Cloning for Precision Manipulation?\\
+A Pipeline Study in Simulation and on Real Hardware}
+
+\author{
+\IEEEauthorblockN{Arjun S Yadav, Chinmay Prashanth, Muhammad Ibraheem}
+\IEEEauthorblockA{Team 9, EEE 598 (Reinforcement Learning)\\
+Arizona State University}
+}
+
+\maketitle
+
+\begin{abstract}
+We study whether reinforcement learning (RL) methods applied on top of an imitation-learned
+behaviour-cloning (BC) base policy can measurably improve millimetre-precision manipulation. We test one
+pipeline---imitation-learned base, locate the open failure mode, steer the frozen policy's latent
+action noise with RL (DSRL), retrain the policy with an advantage-conditioned residual method (RECAP /
+residual RL), audit and fix the reward function, and re-evaluate under a pre-registered paired protocol---in
+two settings: a simulated connector-insertion task (X-VLA policy) and a real two-arm nut-unscrewing task
+(pi0.5 policy). Under a board-stratified paired bootstrap (10{,}000 resamples), no seeded RL variant in either
+setting shows a 95\% confidence interval that excludes zero in the beneficial direction. Two RL configurations
+show CIs that exclude zero as measured \emph{harms}. The one result that is directionally positive under at
+least one resampling scheme is a reward-function fix, not a policy change, and even that result is sensitive
+to whether seeds are resampled. We report the open failure mode (a 44\,mm median lateral miss in sim; a
+state-reliance ablation on hardware), the reward bug that both settings' policies learned to exploit, and the
+smallest effect our evaluation protocol could detect ($\approx$4 points/trial in sim), as the basis for why a
+measured null result is itself the primary finding of this study.
+\end{abstract}
+
+\section{Introduction}
+Behaviour cloning (BC) from demonstrations is a common way to bootstrap a manipulation policy, but BC alone
+has no mechanism to recover from the specific failure modes it exhibits at evaluation time. A natural next
+step is to apply RL on top of a BC base: either by steering the base policy's own action distribution without
+retraining it, or by retraining/augmenting the policy directly against a task reward. We ask one question---
+\emph{does either of these RL interventions measurably improve a millimetre-precision manipulation
+policy over its BC base?}---and test it as a single six-stage pipeline in two independent settings:
+
+\begin{enumerate}
+\item A simulated connector-insertion task (Intrinsic AIC Gazebo environment), where the BC base is an X-VLA
+(0.9B parameter, fully fine-tuned) policy reached via a SmolVLA$\to$ACT$\to$X-VLA progression.
+\item A real-hardware two-arm nut-unscrewing task, where the BC base is a pi0.5 policy fine-tuned on 684
+demonstrations.
+\end{enumerate}
+
+The pipeline stages are: (1) train/select an imitation-learned base policy; (2) characterize where it fails;
+(3) steer the \emph{frozen} base policy's latent action noise with RL (DSRL); (4) retrain/augment the policy
+itself with an advantage-conditioned method (RECAP, or a residual-RL analogue on hardware); (5) audit the
+task reward the RL stages optimize against, since a BC-only pipeline never exercises it; (6) re-evaluate every
+RL variant against the BC base under a pre-registered, paired statistical protocol. Each stage is evaluated
+with sim and hardware evidence side by side, because the central empirical finding of this work is a
+\emph{shared} one: the same limits (reach, reward exploitation, value-function quality, run-to-run noise)
+appear in both settings independently.
+
+\section{Related Work}
+\textbf{Steering a frozen diffusion policy with latent-space RL.} DSRL (Diffusion Steering via
+Reinforcement Learning) trains a soft actor-critic (SAC) agent whose action space is the \emph{latent noise}
+input to a frozen, pretrained diffusion policy, rather than retraining the base policy's weights
+\cite{wagenmaker2025dsrl}. This lets an RL agent reshape a diffusion policy's output distribution using only
+the noise it is already conditioned on, at a fraction of the compute of full policy retraining. We apply this
+method, unmodified in formulation, to both our sim (X-VLA) and hardware (pi0.5) base policies.
+
+\textbf{Advantage-conditioned residual learning.} RECAP, introduced as part of Physical Intelligence's
+$\pi^*_{0.6}$ foundation-model training recipe, retrains a base policy using an advantage-weighted objective
+derived from rollouts of the base policy itself, rather than from a separately-trained RL agent acting on
+frozen latents \cite{pi2025recap}. We apply RECAP's formulation in sim (retraining X-VLA directly) and a
+residual-RL analogue on hardware (a learned residual action added on top of the frozen pi0.5 output).
+
+\section{Methods}
+
+\subsection{Imitation-learned base policies}
+In sim, the base policy progressed through SmolVLA (450M) $\to$ ACT (52M, trained from scratch) $\to$ X-VLA
+(0.9B, full fine-tune), with the data version growing from 256 to 585 scripted demonstrations (95k frames) by
+the final (v4) version used for every RL experiment reported here. On hardware, pi0.5 was fine-tuned on 684
+demonstrations of the two-arm nut-unscrewing task (1103 total collected episodes, $\sim$8 hours, including
+episodes not used in the final fine-tune).
+
+\subsection{DSRL: steering a frozen policy}
+DSRL trains a SAC agent whose action is the latent noise $w$ injected into the frozen base policy's diffusion
+sampling step, $w \in [-1.5, 1.5]^{30\times20}$ in our sim configuration, following the formulation in
+\cite{wagenmaker2025dsrl}. The SAC critic is trained against the task reward (Section~\ref{sec:reward}); the
+base policy's weights are never updated. On hardware, the same steering mechanism is applied to pi0.5's
+diffusion noise during the arm-closing action.
+
+\subsection{RECAP / residual RL: changing the policy}
+In sim, RECAP retrains X-VLA directly using an advantage-weighted objective computed from the base policy's
+own rollouts, following \cite{pi2025recap}. On hardware, a residual-RL analogue learns an additive correction
+to the frozen pi0.5 output, bounded to $\pm$12\,mm and $\pm 8^\circ$ on the right-hand action.
+
+\subsection{Reward audit and fix}
+\label{sec:reward}
+A BC-only pipeline never exercises the task reward, so its correctness was not established until the RL
+stages required it. Auditing the reward used by both RL methods in sim found it paid a correct-insertion bonus
+of +50 for \emph{any} insertion, including a wrong-port insertion that the official evaluation scorer
+penalizes by $-12$. This made the original reward only weakly rank-correlated with the official score
+(Spearman $\rho = 0.35$ over 216 evaluation episodes). A corrected, potential-based reward matching the
+scorer's own terms ($+75$/$-12$) raised this correlation to $\rho = 0.86$. On hardware, an independent exploit
+was found in the residual-RL objective: a stroke that lost the bolt cost $-8$, while waiting cost almost
+nothing, so the learned behaviour degenerated toward stalling rather than attempting the task.
+
+\subsection{Evaluation protocol}
+Every RL variant is evaluated against the matching X-VLA base \emph{re-run in the same batch}, under a
+board-stratified paired bootstrap (10{,}000 resamples, following the pre-registered protocol in the project
+repository) rather than against a pooled historical base rate. Comparisons use 3--6 independently trained
+seeds per RL configuration (108--216 episodes per comparison) rather than a single training run, except where
+explicitly noted as a single run. The base success rate used throughout this paper is the seeded rate,
+2.1\% (3/144 episodes), not the single-run rate (2/36), which we report only where a comparison is explicitly
+not seed-tested.
+
+\section{Results}
+
+\subsection{Imitation-learned base: first nonzero insertions}
+In a single training run (not seed-tested), X-VLA achieved the first nonzero full insertions observed across
+the SmolVLA$\to$ACT$\to$X-VLA progression: 2 full insertions and 1 partial insertion out of 36 trials, versus
+0 insertions for both SmolVLA (vision frozen) and ACT. On hardware, the fine-tuned pi0.5 policy reached the
+plate in 61 of 61 tries but held the bolt in only 16 of 61 and never fully removed the nut---i.e., the base
+policy's open failure mode is in the fine manipulation phase, not in reaching.
+
+\subsection{Where the base fails}
+In sim, the open failure mode is a lateral miss: median \textbf{44.0\,mm} [41.0, 48.4] ($n=141$ failed
+episodes; this excludes the 3 full insertions, for which a miss distance is not defined). The plug typically
+stops level with the port face (median $-2.2$\,mm relative to the entrance), meaning the failure is lateral
+alignment, not insertion depth. On hardware, a state-reliance ablation (94 held-out picks) found removing
+state information degraded performance the most (32.7\,mm error vs.\ 8.4\,mm with state present), more than
+removing vision (8.6/11.6\,mm) or language (7.3/8.3\,mm) inputs.
+
+\subsection{DSRL and RECAP: no seeded gain over the base}
+Table~\ref{tab:results} reports every seeded (multi-seed, paired, bootstrapped) comparison against the X-VLA
+base. No comparison's 95\% CI excludes zero in the beneficial direction. Two exclude zero as a measured harm:
+DSRL with the original reward, $\pm1.5\sigma$ noise bound, 6 seeds ($-6.6$ [$-12.5$, $-0.6$]), and DSRL with a
+wider $\pm5\sigma$ noise bound, 3 seeds ($-14.0$ [$-19.6$, $-8.8$]). RECAP's single-run results reported during
+development (1163/36 round 1, 1229/36 round 2 at 20k steps) were never seed-tested at the time they were
+produced; the seeded retrain of the same recipe (3 seeds) gives $-1.6$ [$-5.6$, $2.2$], and a same-batch
+re-test of the original round-1 checkpoint gives $+1.0$ [$-6.3$, $8.4$]---both CIs cross zero. On hardware,
+neither DSRL nor residual RL changed the bolt/nut outcome (5/36 vs.\ 5/36 nut-off under DSRL steering; no
+detectable change under residual RL), and a statistical-power check shows our hardware sample sizes
+(20 closings/side) would detect a true 30\%$\to$50\% success-rate change only 16/100 times; roughly 93
+closings/side would be needed for 80/100 detection power.
+
+\begin{table}[t]
+\centering
+\caption{Seeded, paired comparisons vs. the X-VLA base (board-stratified bootstrap, 10{,}000 resamples). All
+figures from \texttt{results/master\_results.csv}.}
+\label{tab:results}
+\footnotesize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Comparison vs.\ base & $n$ & mean/trial & 95\% CI \\
+\midrule
+RECAP retrained (3 seeds) & 108 & 28.29 & $-1.6$ [$-5.6$, $2.2$] \\
+RECAP same checkpoint, re-test & 36 & 30.9 & $+1.0$ [$-6.3$, $8.4$] \\
+DSRL $\pm1.5\sigma$, original reward (6 seeds) & 216 & 22.82 & $-6.6$ [$-12.5$, $-0.6$] \\
+DSRL $\pm1.5\sigma$, fixed reward (6 seeds) & 216 & 28.67 & $-2.2$ [$-6.2$, $1.6$] \\
+DSRL $\pm1.5\sigma$, fixed reward + paper $\alpha$ (3) & 108 & 27.41 & $-2.1$ [$-7.9$, $4.4$] \\
+DSRL $\pm1.5\sigma$, Nov-15 agent (re-run) & 36 & 31.3 & $+1.9$ [$-4.3$, $8.0$] \\
+DSRL $\pm5\sigma$ (3 seeds) & 108 & -- & $-14.0$ [$-19.6$, $-8.8$] \\
+Port-estimate input, same-batch re-test & 36 & 31.8 & $+1.83$ [$-3.3$, $6.64$] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/forest_plot.png}
+\caption{Forest plot of every seeded comparison in Table~\ref{tab:results}. Only the two negative-direction
+comparisons (DSRL, original and $\pm5\sigma$ reward) have a 95\% CI that excludes zero.}
+\label{fig:forest}
+\end{figure}
+
+\subsection{The reward fix: the one directionally positive finding}
+The reward fix (Section~\ref{sec:reward}) is the only comparison in this study with any CI excluding zero in
+the beneficial direction, and even this is sensitive to the resampling scheme. A board-level paired bootstrap
+on the same DSRL seeds shows the fixed reward ahead of the original reward by \textbf{+5.5 [1.6, 9.9]} points
+per trial. A second bootstrap that also resamples over the 6 training seeds (not just evaluation boards)
+widens this to \textbf{[$-0.0$, 12.3]}, which does not cleanly exclude zero. We therefore do not claim the
+reward fix as a fully seed-robust result; we report it as suggestive---the fix measurably removes a reward-
+function defect (raising scorer-correlation from $\rho=0.35$ to $\rho=0.86$, and removing a wrong-port exploit
+responsible for 10 of 15 logged insertions in a 380-rollout development set) without demonstrating a
+confirmed gain in policy performance.
+
+\section{Discussion}
+\textbf{Evaluation noise is as large as the effects under study.} The X-VLA base's own re-measured score
+varies 26.9--30.9 points/trial across five independently re-run seeded batches---a spread comparable to, or
+larger than, several of the RL deltas in Table~\ref{tab:results}. Any RL effect smaller than our protocol's
+smallest detectable effect ($\approx$4 points/trial, from the half-width of our narrowest $n=216$ seeded CIs)
+would be indistinguishable from this run-to-run noise, which is why a null result here should not be read as
+evidence of no possible effect, only as evidence that none was detected at this sample size.
+
+\textbf{DSRL's reach is the limit in both settings.} In sim, steering the base policy's latent noise moves its
+behaviour by roughly 2\,mm per action chunk, against a 44\,mm median lateral miss---an order of magnitude too
+small to close the gap by steering alone. On hardware, the analogous steering mechanism moves the plan by
+roughly 1\,cm, and produces no detectable change in the nut-off outcome (5/36 vs.\ 5/36). This is the single
+clearest instance in this study of the same limiting factor appearing independently in both settings.
+
+\textbf{Value/critic quality limits what retraining can achieve.} RECAP's own value-return correlation rose
+from 0.20 (round 1, 120 rollouts) to 0.55 (round 2, 380 rollouts) in sim, still far from a reliable advantage
+signal. On hardware, the residual-RL critic's value correlated 0.65 with outcome on training-distribution
+tries, but only 0.20 on held-out tries---evidence that in both settings, the learned value function is not
+yet accurate enough off-distribution to reliably condition policy improvement on.
+
+\textbf{The reward-fix result's dependence on the resampling scheme is itself a finding.} That a single
+comparison's statistical significance flips between two defensible bootstrap designs (board-only vs.\
+board-and-seed) is a caution against reporting a single CI as conclusive in a seeded-RL setting with only 3--6
+seeds per arm; we recommend any follow-on work report both.
+
+\section{Conclusion}
+Across a six-stage pipeline tested in two independent settings, no RL intervention---steering a frozen policy
+(DSRL) or retraining it directly (RECAP/residual RL)---produced a seeded, paired 95\% CI that excludes zero in
+the beneficial direction. Two DSRL configurations produced CIs excluding zero as measured harms. A reward-
+function audit and fix is the one result with any directional positive evidence, and even that is suggestive
+rather than conclusive once seed-level resampling is accounted for. The shared, cross-setting failure modes
+identified here---insufficient steering reach, reward exploitation, and value-function quality below what
+advantage-conditioned retraining needs---are, we believe, the more durable output of this study than any
+single point estimate in Table~\ref{tab:results}.
+
+\section*{Acknowledgments}
+Code, data, and model artifacts for this project are public: \texttt{github.com/ibraheem-111/eee598-aic} (sim
+pipeline, every evaluated trial's video) and \texttt{github.com/Chinmay-Prashanth/eee598-aic-dsrl} (DSRL,
+reward analysis, seeded evaluation; private at time of writing).
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}

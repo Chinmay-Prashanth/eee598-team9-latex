@@ -1,0 +1,294 @@
+\documentclass[aspectratio=169]{beamer}
+\usepackage[utf8]{inputenc}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+
+\definecolor{asumaroon}{HTML}{8C1D40}
+\definecolor{asugold}{HTML}{FFC627}
+
+\setbeamercolor{structure}{fg=asumaroon}
+\setbeamercolor{title}{fg=white,bg=asumaroon}
+\setbeamercolor{frametitle}{fg=white,bg=asumaroon}
+\setbeamercolor{palette primary}{fg=white,bg=asumaroon}
+\setbeamercolor{palette secondary}{fg=white,bg=asumaroon}
+\setbeamercolor{palette tertiary}{fg=black,bg=asugold}
+\setbeamercolor{block title}{fg=white,bg=asumaroon}
+\setbeamercolor{block body}{fg=black,bg=asugold!15}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}[frame number]
+
+\title{Can RL improve behaviour cloning for precision control}
+\subtitle{One question, two settings, one pipeline}
+\author{Team 9: Arjun S Yadav \and Chinmay Prashanth \and Muhammad Ibraheem}
+\institute{EEE 598 \textperiodcentered{} Reinforcement Learning \textperiodcentered{} Arizona State University}
+\date{}
+
+% Mirrors EEE598_Team_9_v2.pptx main deck (20 slides). Backups are not reproduced here;
+% see the original .pptx for the full 57-slide deck (20 main + 36 backups + thank-you).
+
+\begin{document}
+
+\frame{\titlepage}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{One question, two settings, one pipeline}
+\textbf{Can RL on a behaviour-cloned policy improve millimetre-precision manipulation?}
+Tested as one six-stage pipeline, in two settings: sim connector insertion (X-VLA) and real-hardware
+two-arm nut-unscrewing (pi0.5).
+
+\vspace{0.3cm}
+\begin{center}
+\renewcommand{\arraystretch}{1.25}
+\begin{tabular}{@{}p{3.6cm}p{4.3cm}p{4.3cm}@{}}
+\toprule
+\textbf{Stage} & \textbf{Sim} & \textbf{Hardware} \\
+\midrule
+1. Imitation-learned base & SmolVLA$\to$ACT$\to$X-VLA & pi0.5 fine-tuned, 684 demos \\
+2. Find where it fails & 44\,mm lateral miss & vision/language/state ablation \\
+3. Steer frozen policy (DSRL) & no seeded gain vs base & 5/36 vs 5/36, no detectable change \\
+4. Change the policy (RECAP) & single-run gains don't replicate & bolt/nut outcome unchanged \\
+5. Check the reward & wrong-port exploit (+50 bug) & stalling-when-waiting exploit \\
+6. Paired evaluation & seeded 12-board bootstrap & statistical-power check \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Task \& setup: connector insertion (sim)}
+\textbf{Introduction \textperiodcentered{} problem definition}
+\begin{itemize}
+\item Task: insert a connector plug into a port; X-VLA (0.9B, full fine-tune) policy, Gazebo (AIC) simulation.
+\item Observation/action space matches the policy's native VLA interface.
+\item Evaluation set: 12 seed-100 boards, re-run across batches for the seeded protocol.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Task \& setup: two-arm nut-unscrewing (hardware)}
+\begin{itemize}
+\item Offline data: 1103 episodes, $\sim$8 hours.
+\item Collected: left/right camera frames, TCP pose, gripper aperture.
+\item Real two-arm setup; pi0.5 policy fine-tuned on this data.
+\end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Stage 1 data: 585 scripted demonstrations (sim)}
+\textbf{Technical setup \textperiodcentered{} 585 scripted demonstrations}
+\begin{itemize}
+\item v4 data version: 585 demos, 95k frames.
+\item Scripted demonstration generation for the connector-insertion task.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Stage 1 method: SmolVLA, ACT, and X-VLA (sim)}
+\textbf{Imitation learning \textperiodcentered{} models}
+\begin{itemize}
+\item SmolVLA (450M) $\to$ ACT (52M, from scratch) $\to$ X-VLA (0.9B, full fine-tune).
+\item Progressive data/model scaling across v1--v4 data versions.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{First nonzero insertions; not seed-tested (sim)}
+\textbf{Imitation learning \textperiodcentered{} results}
+\begin{columns}[t]
+\column{0.5\textwidth}
+\textbf{X-VLA (full fine-tune)}\\
+One training run, one pass over the 36-trial set: 2 full insertions, 1 partial.
+\column{0.5\textwidth}
+\textbf{Imitation progression}\\
+SmolVLA (vision frozen): 0 insertions. ACT (from scratch): 0 insertions. X-VLA: first nonzero insertions.
+\end{columns}
+\vspace{0.3cm}
+\footnotesize One run, not re-tested. Seeded base rate (2.1\%, 3/144) is the number used everywhere else in
+this deck/report.
+\end{frame}
+
+\begin{frame}{pi0.5 fine-tuned on 684 demos reaches the plate in 61 of 61 tries but never gets the nut off}
+\textbf{Inference (hardware)}
+\begin{itemize}
+\item 61/61 reach success; 16/61 bolt held; nut never fully removed.
+\end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Stage 2: lateral alignment is the open failure (sim)}
+\textbf{Results \textperiodcentered{} where it fails}
+\begin{itemize}
+\item 4--6\,cm away in total, mostly sideways: median \textbf{44\,mm} lateral miss (44.0\,mm [41.0, 48.4], $n=141$ failed episodes).
+\item The plug stops level with the port face (median $-2.2$\,mm above the entrance) --- not a depth problem, a lateral one.
+\end{itemize}
+\end{frame}
+
+\begin{frame}{Stage 2: a state-reliance ablation (hardware)}
+94 held-out picks, pi0.5 on the real arms; one fine-tune, one task.
+\begin{center}
+\includegraphics[width=0.78\textwidth]{figures/h5_ablation_bar.png}
+\end{center}
+\footnotesize State masking causes the largest degradation (32.7\,mm) of the ablated inputs.
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Stage 3 method: steer a frozen policy (DSRL), both settings}
+\textbf{DSRL} picks the noise pi0.5/X-VLA draws during diffusion; a SAC agent is trained on top of a
+\emph{frozen} base policy's latent diffusion noise, $w \in [-1.5, 1.5]^{30\times20}$.
+\begin{center}
+\includegraphics[width=0.85\textwidth]{figures/dsrl_equations_block.png}\\[0.15cm]
+\includegraphics[width=0.85\textwidth]{figures/dsrl_citation.png}
+\end{center}
+\normalsize Hardware mechanism: picks the noise pi0.5 draws during diffusion (same steering idea, real arms).
+\end{frame}
+
+\begin{frame}{Stage 3 outcomes: reach is the limit in both settings}
+\begin{itemize}
+\item Sim: no seeded, paired gain over X-VLA (see master results table) --- steering reach $\approx$2\,mm/chunk against a 44\,mm miss.
+\item Hardware: 5/36 vs 5/36 nut-off --- no detectable change; steering reach $\approx$1\,cm.
+\end{itemize}
+\textbf{Shared lesson: DSRL's reach is the limit in both settings.}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Stage 4 method: change the policy (RECAP / residual RL), both settings}
+\textbf{RECAP / $\pi^*_{0.6}$}: advantage-weighted residual training on top of base-policy rollouts.
+\begin{center}
+\includegraphics[width=0.85\textwidth]{figures/recap_equations_block.png}\\[0.15cm]
+\includegraphics[width=0.85\textwidth]{figures/recap_citation.png}
+\end{center}
+\normalsize Hardware mechanism: residual RL nudges the right hand, up to 12\,mm and 8$^\circ$.
+\end{frame}
+
+\begin{frame}{Stage 4 outcomes: single-run gains don't replicate; the funnel doesn't change}
+\begin{itemize}
+\item Sim: RECAP's single-run highs (1163 round 1, 1229 round 2 @20k) are one run, not re-tested; seeded re-test:
+$-1.6$ [$-5.6$, $2.2$] (retrained, 3 seeds), $+1.0$ [$-6.3$, $8.4$] (same checkpoint, re-run).
+\item Hardware: neither DSRL nor residual RL changed the bolt/nut outcome; the funnel stays the same shape.
+\end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Stage 5: both settings exploited a loophole in their objective}
+\textbf{Methods \textperiodcentered{} reward bug and fix}
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+Reward & correct insertion & wrong port & Spearman vs scorer \\
+\midrule
+Official scorer & +75 & $-12$ & 1.00 \\
+Original/current & +50 & \textbf{+50 (bug)} & 0.35 \\
+Recommended/fixed & +75 & $-12$ & \textbf{0.86} \\
+\bottomrule
+\end{tabular}
+\end{center}
+The fix removed a harm (DSRL $-6.6 \to -2.2$ vs base; board-level bootstrap +5.5 [1.6, 9.9] vs the original
+reward, widening to [$-0.0$, 12.3] when also resampling seeds); no gain over the base.
+10 of 15 logged insertions (380 rollouts) went into the wrong port under the original reward.
+
+\vspace{0.2cm}
+\footnotesize Hardware: a stroke cost $-8$ if the bolt was lost, and waiting cost almost nothing --- the
+policy learned to stall.
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Stage 6: paired evaluation, and the smallest effect either setting could detect}
+\begin{itemize}
+\item Sim: seeded protocol --- 12 boards $\times$ 3 runs, 3--6 independent training seeds per method, base
+re-run in every batch, board-stratified paired bootstrap (10,000 reps). Smallest detectable effect
+$\approx$ \textbf{4 points per trial} (from the narrowest seeded CIs' half-width, $n=216$ comparisons).
+\item Hardware: a statistical-power check on the real-arm closings --- 20 closings/side detects a
+30\%$\to$50\% true change only 16/100 times; $\sim$93/side needed for 80/100.
+\end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Master results: no seeded method clears zero, in either direction that matters}
+\textbf{Results \textperiodcentered{} seeded re-evaluation}
+\scriptsize
+\begin{center}
+\renewcommand{\arraystretch}{1.1}
+\begin{tabular}{lccc}
+\toprule
+Comparison vs base & $n$ & mean/trial & 95\% CI \\
+\midrule
+RECAP retrained (3 seeds) & 108 & 28.29 & $-1.6$ [$-5.6$, $2.2$] \\
+RECAP same checkpoint, re-run & 36 & 30.9 & $+1.0$ [$-6.3$, $8.4$] \\
+DSRL $\pm1.5\sigma$, original reward (6 seeds) & 216 & 22.82 & $-6.6$ [$-12.5$, $-0.6$] \\
+DSRL $\pm1.5\sigma$, fixed reward (6 seeds) & 216 & 28.67 & $-2.2$ [$-6.2$, $1.6$] \\
+DSRL $\pm1.5\sigma$, fixed reward + paper entropy (3) & 108 & 27.41 & $-2.1$ [$-7.9$, $4.4$] \\
+DSRL $\pm1.5\sigma$, Nov-15 agent (re-run) & 36 & 31.3 & $+1.9$ [$-4.3$, $8.0$] \\
+DSRL $\pm5\sigma$ (3 seeds) & 108 & -- & $-14.0$ [$-19.6$, $-8.8$] \\
+Port-estimate input, same-batch re-test & 36 & 31.8 & $+1.83$ [$-3.3$, $6.64$] \\
+\bottomrule
+\end{tabular}
+\end{center}
+\normalsize
+\begin{center}
+\includegraphics[width=0.75\textwidth]{figures/forest_plot.png}
+\end{center}
+\footnotesize $n$ = episodes; base = v4 in the same batch; board bootstrap, 10,000 reps. Base rate: 2.1\% (3/144).
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Shared lessons: the same limits showed up in both settings}
+\scriptsize
+\renewcommand{\arraystretch}{1.3}
+\begin{center}
+\begin{tabular}{@{}p{3.1cm}p{4.3cm}p{4.3cm}@{}}
+\toprule
+\textbf{Lesson} & \textbf{Sim evidence} & \textbf{Hardware evidence} \\
+\midrule
+DSRL's reach is the limit & Steering moves the policy $\sim$2mm/chunk against a 44mm median miss &
+Steering moves the plan $\sim$1cm; nut off 5/36 plain vs 5/36 steered --- no detectable difference \\
+The reward was exploited & Original reward paid +50 for any insertion, wrong port included &
+A stroke cost $-8$ if the bolt was lost, and waiting cost almost nothing --- the policy learned to stall \\
+Value/critic quality limits the gain & RECAP's value-return correlation: 0.20 (round 1) $\to$ 0.55 (round 2) &
+The critic's value correlated 0.65 with outcome on tries it trained on, only 0.20 on held-out tries \\
+Run-to-run noise is large & The base varies $\sim$27--31 points/trial across repeated seeded batches &
+The same plain policy scored 5/36 successes one round, 1/34 the next \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}{Completed, observed, and proposed next}
+\begin{columns}[t]
+\column{0.33\textwidth}
+\textbf{\textcolor{asumaroon}{Completed}}
+\begin{itemize}\footnotesize
+\item Imitation progression: SmolVLA$\to$ACT$\to$X-VLA
+\item DSRL and RECAP pipelines, pre-registered before each run
+\item Reward analysis and a fixed reward, checked against the scorer
+\end{itemize}
+\column{0.33\textwidth}
+\textbf{\textcolor{asumaroon}{Observed}}
+\begin{itemize}\footnotesize
+\item No seeded RL method shows a paired 95\% CI excluding zero vs X-VLA (positive direction)
+\item The fixed reward tracks the score more closely (0.35$\to$0.86)
+\item The open failure mode is lateral alignment (44\,mm median)
+\end{itemize}
+\column{0.33\textwidth}
+\textbf{\textcolor{asumaroon}{Proposed --- not run}}
+\begin{itemize}\footnotesize
+\item Residual RL on lateral $(x,y)$ offset only, using the camera port estimate
+\item DSRL with a wider noise bound, only after a reach fix
+\end{itemize}
+\end{columns}
+\end{frame}
+
+\begin{frame}{Code, data, and models are public}
+\begin{itemize}
+\item Code: \texttt{github.com/ibraheem-111/eee598-aic} (sim pipeline, videos of every evaluated trial).
+\item Code: \texttt{github.com/Chinmay-Prashanth/eee598-aic-dsrl} (private; DSRL, reward analysis, seeded evaluation).
+\item Models/data: Hugging Face collections and checkpoints (see repo READMEs).
+\end{itemize}
+\end{frame}
+
+% ---------------------------------------------------------------------------
+\begin{frame}
+\centering
+\Huge Thank you
+\end{frame}
+
+\end{document}
